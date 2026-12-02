@@ -20,7 +20,7 @@ import type { Env } from "../env.ts";
 import { parseAmountMinor } from "../lib/bank/normalize.ts";
 import { CURRENCY_META, CURRENCY_NUM_BY_LETTERS } from "../../shared/currency.ts";
 import { resolveBaseCurrency } from "../lib/finance/money.ts";
-import { ensureCashAccount } from "../lib/finance/finance.ts";
+import { ensureCashAccount, moveManualBalances } from "../lib/finance/cash.ts";
 import { upsertCanonicalTx } from "../repo/ingest.ts";
 import { activeAccounts, nearbyDuplicate, type QuickAddAccount } from "../repo/quick-add.ts";
 import type { QuickAddBody, QuickAddResult } from "../../shared/api/platform.ts";
@@ -80,12 +80,15 @@ export async function quickAddTx(env: Env, b: QuickAddBody, now = Math.floor(Dat
     ?? await resolveBaseCurrency(env);
   const accountId = card?.id ?? await ensureCashAccount(env.DB, currency);
   const id = `qa_${crypto.randomUUID()}`;
-  await upsertCanonicalTx(env.DB, {
+  const { inserted } = await upsertCanonicalTx(env.DB, {
     id, account_id: accountId, time: now, amount, currency_code: currency,
     description: merchant, comment: b.note?.trim().slice(0, MAX_TEXT) || null,
     // `description` in the payload is what §RENAME-MEMORY learns from, as for a bank row.
     raw: { via: "shortcut", description: merchant, card: b.card ?? null, amount: amountRaw },
   }, { source: "shortcut", onConflict: "ignore" });
+  // §CASH-BAL: the row lands on a manual account (a card the bank does not sync, or cash), whose
+  // balance is the sum of what was entered.
+  if (inserted) await moveManualBalances(env.DB, [{ account_id: accountId, delta: amount }]);
 
   const { enrichAfterIngest } = await import("../lib/ai/enrich-gate.ts");
   await enrichAfterIngest(env, id);

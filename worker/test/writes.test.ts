@@ -634,6 +634,70 @@ const SCENARIOS: Scenario[] = [
     path: () => "/export/transactions.csv?from=1778000000&dialect=rfc",
     raw: true,
   },
+  // ---- §CASH-BAL: a hand entry moves the manual balance ------------------------------------
+  {
+    // The bug of 2026-12-02: salary in cash counted as income while the cash account stayed 0.
+    name: "cash: an income entry creates the cash account and moves its balance",
+    method: "POST",
+    path: () => "/transactions",
+    body: () => ({ source: "cash", amount: 2260000, currency_code: 980, merchant: "Зарплата", category_id: 15, time: 1778000000 }),
+    reduceBody: (b) => ({ ok: (b as { ok: boolean }).ok }),
+    extraProbes: ["accounts", "account_balance_history"],
+  },
+  {
+    name: "cash: a dollar entry goes to a dollar cash account, not the hryvnia one",
+    method: "POST",
+    path: () => "/transactions",
+    setup: (db) => {
+      db.raw.prepare(`INSERT INTO accounts (id, type, title, currency_code, balance, credit_limit, is_manual, is_active, updated_at, role, provider)
+                      VALUES ('acc-cash', 'cash', 'Готівка', 980, 50000, 0, 1, 1, 1778000000, 'liquid', 'manual')`).run();
+      db.raw.prepare(`INSERT INTO transactions (id, account_id, source, currency_code, time, amount, merchant)
+                      VALUES ('cash-1', 'acc-cash', 'cash', 980, 1778000000, -20000, 'Ринок')`).run();
+    },
+    body: () => ({ source: "cash", amount: 50000, currency_code: 840, merchant: "Борг", time: 1778000000 }),
+    reduceBody: (b) => ({ ok: (b as { ok: boolean }).ok }),
+    extraProbes: ["accounts"],
+  },
+  {
+    // A bank states its own balance; a hand entry on a bank card must not move it.
+    name: "cash: a manual entry on a bank card leaves the bank balance alone",
+    method: "POST",
+    path: () => "/transactions",
+    body: () => ({ source: "manual", account_id: "acc-uah", amount: -10000, currency_code: 840, merchant: "Кава", time: 1778000000 }),
+    reduceBody: (b) => ({ ok: (b as { ok: boolean }).ok }),
+    extraProbes: ["accounts"],
+  },
+  {
+    name: "cash: card → cash transfer fills the cash account",
+    method: "POST",
+    path: () => "/transactions/transfer",
+    setup: (db) => {
+      db.raw.prepare(`INSERT INTO accounts (id, type, title, currency_code, balance, credit_limit, is_manual, is_active, updated_at, role, provider)
+                      VALUES ('acc-cash', 'cash', 'Готівка', 980, 50000, 0, 1, 1, 1778000000, 'liquid', 'manual')`).run();
+      db.raw.prepare(`INSERT INTO transactions (id, account_id, source, currency_code, time, amount, merchant)
+                      VALUES ('cash-1', 'acc-cash', 'cash', 980, 1778000000, -20000, 'Ринок')`).run();
+    },
+    body: () => ({ from_account_id: "acc-uah", to_account_id: "acc-cash", amount: 200000, time: 1778000000 }),
+    extraProbes: ["accounts"],
+  },
+  {
+    name: "cash: deleting an entry takes its amount back out of the balance",
+    method: "DELETE",
+    path: () => "/transactions/cash-1",
+    setup: (db) => {
+      db.raw.prepare(`INSERT INTO accounts (id, type, title, currency_code, balance, credit_limit, is_manual, is_active, updated_at, role, provider)
+                      VALUES ('acc-cash', 'cash', 'Готівка', 980, 50000, 0, 1, 1, 1778000000, 'liquid', 'manual')`).run();
+      db.raw.prepare(`INSERT INTO transactions (id, account_id, source, currency_code, time, amount, merchant)
+                      VALUES ('cash-1', 'acc-cash', 'cash', 980, 1778000000, -20000, 'Ринок')`).run();
+    },
+    extraProbes: ["accounts"],
+  },
+  {
+    name: "cash: delete rejected — a bank row would come back with the next statement",
+    method: "DELETE",
+    path: (db) => `/transactions/${txId(db, "Кафе")}`,
+    extraProbes: ["accounts"],
+  },
 ];
 
 function slug(name: string): string {

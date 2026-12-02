@@ -554,7 +554,12 @@ export const api = createApi({
     }),
     addTransaction: b.mutation<{ ok: boolean; id: string }, Record<string, unknown>>({
       query: (body) => ({ url: "/transactions", method: "POST", body }),
-      invalidatesTags: ["Tx", "Summary", "Frequent"],
+      // "Account": a hand entry on a manual account moves its balance (§CASH-BAL).
+      invalidatesTags: ["Tx", "Summary", "Frequent", "Account"],
+    }),
+    deleteTransaction: b.mutation<{ ok: boolean }, string>({
+      query: (id) => ({ url: `/transactions/${id}`, method: "DELETE" }),
+      invalidatesTags: ["Tx", "Summary", "Frequent", "Account", "Event"],
     }),
     // Paired transfer between own accounts (shared `transfer_pair_id`) — see the route comment.
     addTransfer: b.mutation<
@@ -1249,6 +1254,7 @@ export const {
   useAddTransferMutation,
   useGetFrequentTxQuery,
   useEditTransactionMutation,
+  useDeleteTransactionMutation,
   useBulkEditTransactionsMutation,
   useGetSimilarQuery,
   useGetWhyQuery,

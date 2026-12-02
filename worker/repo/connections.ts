@@ -120,3 +120,10 @@ export async function recordSync(
       .run();
   }
 }
+
+/** Time of the newest row a provider wrote — where a catch-up after an outage starts (§MONO-WATCH). */
+export async function lastBankRowTime(db: AppDb, source: string): Promise<number | null> {
+  const r = await db.prepare("SELECT MAX(time) AS t FROM transactions WHERE source = ?")
+    .bind(source).first<{ t: number | null }>();
+  return r?.t ?? null;
+}

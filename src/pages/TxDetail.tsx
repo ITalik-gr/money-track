@@ -5,6 +5,7 @@ import { translate, useT } from "../i18n/index.ts";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   useEditTransactionMutation,
+  useDeleteTransactionMutation,
   useGetCategoriesQuery,
   useGetEventsQuery,
   useGetTransactionQuery,
@@ -75,6 +76,8 @@ export function TxDetail() {
   const { data: cats } = useGetCategoriesQuery();
   const { data: events = [] } = useGetEventsQuery();
   const [editTx, { isLoading: saving }] = useEditTransactionMutation();
+  const [deleteTx, { isLoading: deleting }] = useDeleteTransactionMutation();
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const [merchant, setMerchant] = useState("");
   const [categoryId, setCategoryId] = useState<number | null>(null);
@@ -123,6 +126,9 @@ export function TxDetail() {
   if (!tx) return <div className="card empty">{t("tx.notFound")}</div>;
 
   const isMono = tx.source === "mono";
+  // §CASH-BAL: only what a person typed can be deleted (a bank row would come back with the next
+  // statement); deleting takes the amount back out of the manual balance.
+  const handEntered = tx.source === "cash" || tx.source === "manual" || tx.source === "shortcut";
   const when = dateFmt({ dateStyle: "long", timeStyle: "short" }).format(tx.time * 1000);
   // Операція у бакеті «Перекази і зняття» — показуємо поле «реальна категорія» (§F2 крок 2).
   const looksTransfer = /переказ|зняття/i.test(tx.category_name ?? "") || isTransfer;
@@ -153,6 +159,17 @@ export function TxDetail() {
       toast.success(t("tx.saved"));
     } catch (e) {
       toast.error(errText(e));
+    }
+  }
+
+  async function remove() {
+    try {
+      await deleteTx(id).unwrap();
+      toast.success(t("tx.deleted"));
+      navigate(-1);
+    } catch (e) {
+      toast.error(errText(e));
+      setConfirmDelete(false);
     }
   }
 
@@ -436,6 +453,16 @@ export function TxDetail() {
                 )}
               </div>
               <button className="btn primary" onClick={save} disabled={saving}>{saving ? t("tx.saving") : t("common.save")}</button>
+              {handEntered && !confirmDelete && (
+                <button className="btn ghost danger-text" onClick={() => setConfirmDelete(true)}>{t("tx.delete")}</button>
+              )}
+              {handEntered && confirmDelete && (
+                <>
+                  <div className="switch-hint">{tx.transfer_pair_id ? t("tx.deleteConfirmPair") : t("tx.deleteConfirm")}</div>
+                  <button className="btn ghost danger-text" onClick={remove} disabled={deleting}>{t("tx.deleteYes")}</button>
+                  <button className="btn ghost" onClick={() => setConfirmDelete(false)}>{t("common.cancel")}</button>
+                </>
+              )}
             </div>
           </div>
 

@@ -9,7 +9,7 @@ import { callHaikuJson } from "./json.ts";
 import { buildSystemPrefix } from "./prompt.ts";
 import type { AnthropicUsage } from "./cost.ts";
 import { briefUsage, type AiUsageBrief } from "./cost.ts";
-import { ensureCashAccount } from "../finance/finance.ts";
+import { createCashTx } from "../finance/cash.ts";
 
 // 6.1 Receipt photo -> line items.
 export interface ReceiptResult {
@@ -95,13 +95,12 @@ export async function ingestReceipt(
   if (match) {
     await env.DB.prepare("UPDATE transactions SET receipt_id = ? WHERE id = ?").bind(receiptId, match.id).run();
   } else {
-    // No mono match -> record as cash (creating the cash account if needed).
-    const accountId = await ensureCashAccount(env.DB, currencyCode);
-    txId = crypto.randomUUID();
-    await env.DB.prepare(
-      `INSERT INTO transactions (id, account_id, source, time, amount, currency_code, merchant, receipt_id, created_at)
-       VALUES (?, ?, 'cash', ?, ?, ?, ?, ?, ?)`,
-    ).bind(txId, accountId, purchasedAt, -totalMinor, currencyCode, result.store, receiptId, now).run();
+    // No bank match -> a cash expense, through the one hand-entry writer so the cash balance
+    // moves with it (§CASH-BAL).
+    txId = await createCashTx(env.DB, {
+      source: "cash", amount: -totalMinor, currency_code: currencyCode, time: purchasedAt,
+      merchant: result.store, receipt_id: receiptId,
+    });
   }
 
   return { receiptId, transactionId: txId, matched: !!match, result, usage: briefUsage(usage) };

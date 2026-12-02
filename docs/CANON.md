@@ -352,6 +352,12 @@ The client never derives it.
   paydays (`detectPaydays`, median). No AI. The TOTAL is preserved, only the shape moves; ordinary
   spend excludes plan-linked rows; day weight clamped 0.25–2.5×; a dated plan beats a detected
   payday; forecast income is never canonical income; step days with `localDayStart`.
+- **§CASH-BAL** (`lib/finance/cash.ts`, `repo/manual-tx.ts`): a hand-entered row (`source` cash /
+  manual / shortcut, the receipt with no bank match, a manual transfer leg) moves the balance of
+  the MANUAL account it lands on in the same batch; a bank account's balance is the bank's
+  (`is_manual = 1` in every such WHERE), and a CSV import never moves a balance. Cash accounts are
+  per currency. Only a hand-entered row can be deleted (both legs of a pair), and the delete takes
+  the amount back out; a typed balance is still the user's correction.
 
 ## Category pages
 

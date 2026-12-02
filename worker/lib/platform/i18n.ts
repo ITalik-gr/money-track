@@ -56,6 +56,7 @@ export async function resolveLocale(env: Env): Promise<ServerLocale> {
 import { TG } from "./i18n-tg.ts";
 import { CONSENT } from "./i18n-consent.ts";
 import { JUDGE } from "./i18n-judge.ts";
+import { TX_WRITES } from "./i18n-tx.ts";
 
 const S = {
   // The `csv*` family lives in its own file (C3, 2026-09-18) — column headings for a spreadsheet
@@ -64,6 +65,7 @@ const S = {
   ...TG,
   ...CONSENT,
   ...JUDGE,
+  ...TX_WRITES,
   // ---- fallback labels for missing data ------------------------------------
   // These end up as chart legends and list rows, not as prose. Kept short for that reason.
   uncategorized: { uk: "без категорії", en: "uncategorized" },
@@ -99,18 +101,6 @@ const S = {
     en: "Accounts with no transaction history ({accounts}) are drawn flat going back — their balance is a manual snapshot of today.",
   },
 
-
-
-  // ---- manual transfer (`POST /transactions/transfer`) ----------------------
-  errTransferAccounts: {
-    uk: "Оберіть два РІЗНІ свої рахунки.",
-    en: "Pick two DIFFERENT accounts of your own.",
-  },
-  errTransferAmount: { uk: "Сума переказу має бути більшою за нуль.", en: "The transfer amount must be greater than zero." },
-  errTransferToAmount: {
-    uk: "Рахунки в різних валютах — вкажіть, скільки саме надійшло на другий рахунок.",
-    en: "The accounts use different currencies — state how much actually arrived on the second one.",
-  },
 
   // ---- custom-range report (`POST /reports/generate`) -----------------------
   reportBadRange: {

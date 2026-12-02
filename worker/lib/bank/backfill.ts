@@ -36,9 +36,10 @@ export interface StepResult { done: boolean; progress: number; total: number; re
  * shared window would either waste requests against the one that allows more, or overshoot the
  * one that allows less.
  */
-export async function startBackfill(env: Env): Promise<Cursor> {
+export async function startBackfill(env: Env, fromSec?: number): Promise<Cursor> {
   const now = Math.floor(Date.now() / 1000);
-  const start = now - BACKFILL_DAYS * 24 * 60 * 60;
+  // `fromSec` is the catch-up after a webhook outage (§MONO-WATCH): only the gap is re-read.
+  const start = Math.max(fromSec ?? 0, now - BACKFILL_DAYS * 24 * 60 * 60);
   const accounts = await env.DB.prepare(
     "SELECT id, provider FROM accounts WHERE is_manual = 0 AND is_active = 1",
   ).all<{ id: string; provider: string | null }>();

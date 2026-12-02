@@ -190,6 +190,13 @@ export class UserDO extends DurableObject<Env> {
       failed.push(`digest_hour: ${e instanceof Error ? e.message : String(e)}`);
       digest = tick.infra;
     }
+    // §MONO-WATCH — every hour, before the early return: a webhook monobank switched off loses
+    // every operation until someone notices, and an hour is the longest the feed may stay quiet.
+    await step("mono_watch", async () => {
+      const { watchMonoWebhook } = await import("../lib/bank/webhook-watch.ts");
+      await watchMonoWebhook(env);
+    });
+
     if (!tick.infra && !digest) return { ran, failed };
 
     if (ratesJson) {

@@ -44,43 +44,39 @@ webhook.post("/:token", async (c) => {
   // Keep the account balance fresh from the event's post-transaction balance.
   await applyEventBalance(c.env.DB, account, statementItem.balance, Math.floor(Date.now() / 1000));
 
-  // Pair this event with its counterpart if it's an internal card-to-card transfer.
-  try {
-    const { detectTransfers } = await import("../lib/finance/transfers.ts");
-    await detectTransfers(c.env);
-  } catch {
-    /* transfer detection is best-effort */
-  }
-
   /**
-   * §ENRICH-GATE — hybrid AI: ask about what is genuinely unknown, and only that.
-   *
-   * The gate used to be `category_id IS NULL`, i.e. «did the rules file this». It let an Apple
-   * subscription through as an ordinary purchase for months: MCC said «Сервіси, SaaS продукти»,
-   * which is correct and complete as a category and says nothing about the charge REPEATING —
-   * and `ai_recurring`, the flag the subscription icon and §SUB-DETECT read, is written by
-   * enrichment alone. Pressing «Розпізнати» by hand fixed it every time, which is the app asking
-   * the person to do the one part it was built to do.
-   *
-   * `enrichVerdict` now answers «is there anything left to learn» instead, and answers it without
-   * a model: own-money movements and the everyday MCCs are skipped, a merchant already enriched
-   * has its verdict COPIED, and only a genuinely new charge is paid for. See that file for why
-   * each class is in the list it is in.
-   *
-   * Enrich holds too — вони тепер рахуються як витрата (stats.ts), тож мають мати категорію
-   * одразу, а не лише після сеттлменту. Опис у hold-події вже повний.
+   * §MONO-WATCH: everything after the write runs AFTER the answer. monobank waits ~5 s for a 200
+   * and switches the webhook off after three misses; the enrichment below can call Jev and then
+   * Claude — the likely way the feed went silent on 2026-11-29 (webhook found unregistered). The row and the balance are stored
+   * above — the rest is best-effort and may finish after monobank has its 200.
    */
-  const { enrichAfterIngest } = await import("../lib/ai/enrich-gate.ts");
-  await enrichAfterIngest(c.env, statementItem.id);
-
-  // §F2 крок 2: пер-транзакційний TG-алерт про вагому непояснену операцію / перевищений
-  // бюджет. У waitUntil — щоб не тримати відповідь вебхука (Telegram/AI можуть бути повільні).
   const origin = new URL(c.req.url).origin;
+  const env = c.env;
   c.executionCtx.waitUntil(
     (async () => {
+      // Pair this event with its counterpart if it's an internal card-to-card transfer.
+      try {
+        const { detectTransfers } = await import("../lib/finance/transfers.ts");
+        await detectTransfers(env);
+      } catch {
+        /* transfer detection is best-effort */
+      }
+      /*
+       * §ENRICH-GATE — hybrid AI: ask about what is genuinely unknown, and only that. Own-money
+       * movements and the everyday MCCs are skipped, a merchant already enriched has its verdict
+       * COPIED, and only a genuinely new charge is paid for (see enrich-gate.ts). Holds are
+       * enriched too: they count as spending, so they need a category at once.
+       */
+      try {
+        const { enrichAfterIngest } = await import("../lib/ai/enrich-gate.ts");
+        await enrichAfterIngest(env, statementItem.id);
+      } catch {
+        /* the daily §AI-CATCHUP pass files what this missed */
+      }
+      // §F2 step 2: per-transaction TG alert, after the category is known.
       try {
         const { maybeAlertTransaction } = await import("../lib/messaging/alert.ts");
-        await maybeAlertTransaction(c.env, statementItem.id, origin);
+        await maybeAlertTransaction(env, statementItem.id, origin);
       } catch {
         /* alert is best-effort */
       }

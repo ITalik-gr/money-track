@@ -4,7 +4,7 @@
 > in `ROADMAP.md`. Everything else is here, one or two sentences per rule. The story behind each
 > rule is in git history / `HISTORY.md` (gitignored, not read by default).
 >
-> In production (`https://money.italik.dev`). Migrations: `finance` to **0060**, `directory` to
+> In production (`https://money.italik.dev`). Migrations: `finance` to **0061**, `directory` to
 > **0012**. Lints **C1–C24**.
 
 ## Documents
@@ -165,6 +165,9 @@ click writes the real column. The amount never comes from a model.
   §CSV-STATE (skip declined/pending), §CSV-AI (model names columns only, its answer is proven on
   sample rows and shown for confirmation). The target account is never guessed.
 - §RENAME-MEMORY: two agreeing manual renames name the next row; `name_locked` 0/1/2.
+- §MONO-WATCH: the webhook answers 200 right after the write (enrich/transfers/alerts in
+  `waitUntil` — monobank drops a webhook after three slow answers); the hourly cron compares
+  `client-info.webHookUrl` with ours, re-registers and backfills the gap from the last bank row.
 - §BANK-FETCH / §BANK-POLL / §BANK-CRED / §BANK-CONN: pacing belongs to the provider; one credential
   resolver; a new provider has no deployment fallback. A 401/403 (`CredentialRefused`, or the AI
   transport) clears `last_ok_at`; the first success after it sets it again (`noteCredential`).

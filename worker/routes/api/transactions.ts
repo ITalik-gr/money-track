@@ -5,8 +5,7 @@
 // `/transactions/:id`, or Hono resolves the literal as an id (a real outage, CLAUDE.md).
 import { parseForReader, mergeParsed } from "../../lib/finance/query-search.ts";
 import type { ParsedQuery } from "../../../shared/api/transactions.ts";
-import { createCashTx } from "../../lib/finance/finance.ts";
-import * as accountsRepo from "../../repo/accounts.ts";
+import { createCashTx, deleteHandTx } from "../../lib/finance/cash.ts";
 import * as categoriesRepo from "../../repo/categories.ts";
 import * as txRepo from "../../repo/transactions.ts";
 import { st } from "../../lib/platform/i18n.ts";
@@ -19,6 +18,7 @@ import type { TxChatHistory } from "../../../shared/api/chats.ts";
 import type { AiChange } from "../../../shared/api/ai.ts";
 import { editTransaction, type TxEdit } from "../../services/transactions.ts";
 import { setReimbursement, type ReimbursementBody } from "../../services/reimbursements.ts";
+import { createTransfer, type TransferBody } from "../../services/transfers.ts";
 
 export const transactions = apiRoutes();
 
@@ -166,7 +166,7 @@ transactions.get("/transactions/:id", async (c) => {
   return c.json({ ...tx, receipt, tags } satisfies TxDetail);
 });
 
-// Manual / cash entry. For source='cash' we route to the cash account, not a card.
+// Hand entry (§CASH-BAL). Without an account, source='cash' routes to the cash account.
 transactions.post("/transactions", async (c) => {
   const b = await c.req.json<{
     account_id?: string; amount: number; currency_code?: number; time?: number;
@@ -180,54 +180,19 @@ transactions.post("/transactions", async (c) => {
   }
 });
 
-/**
- * Manual transfer between two of the user's own accounts.
- *
- * Written as a PAIR with a shared `transfer_pair_id`, because that is the canonical definition of
- * "one movement between my accounts" (§Інваріанти) — it is the single thing `SPEND_WHERE` looks
- * at to keep the money out of spending, and the only marker the list uses to collapse the two
- * legs into one row. Setting `is_transfer = 1` alone would NOT do it: five separate code paths
- * set that flag and none of them produces a pair, so the movement would show up as an expense
- * plus an unexplained income.
- *
- * Cross-currency is explicit, never guessed: `transactions.currency_code` is the ACCOUNT's
- * currency, so moving ₴ into a $ account needs both numbers. Converting one into the other at
- * today's rate would silently invent an exchange rate the user never got.
- */
+// Manual transfer between own accounts — the pair and its balance moves live in the service.
 transactions.post("/transactions/transfer", async (c) => {
-  type TransferBody = {
-    from_account_id?: string; to_account_id?: string;
-    amount?: number; to_amount?: number; time?: number; user_note?: string;
-  };
-  const b = await c.req.json<TransferBody>().catch((): TransferBody => ({}));
-  const locale = c.get("locale");
-  const from = b.from_account_id, to = b.to_account_id;
-  const amount = Math.round(Number(b.amount));
-  if (!from || !to || from === to) return c.json({ error: st(locale, "errTransferAccounts") }, 400);
-  if (!Number.isFinite(amount) || amount <= 0) return c.json({ error: st(locale, "errTransferAmount") }, 400);
+  const r = await createTransfer(c.env.DB, await c.req.json<TransferBody>().catch((): TransferBody => ({})));
+  if (!r.ok) return c.json({ error: st(c.get("locale"), r.error) }, 400);
+  return c.json({ ok: true, pair_id: r.pair_id, ids: r.ids });
+});
 
-  const accs = await accountsRepo.currenciesFor(c.env.DB, [from, to]);
-  const byId = new Map(accs.map((a) => [a.id, a]));
-  const src = byId.get(from), dst = byId.get(to);
-  if (!src || !dst) return c.json({ error: st(locale, "errTransferAccounts") }, 400);
-
-  const toAmount = dst.currency_code === src.currency_code
-    ? amount
-    : Math.round(Number(b.to_amount));
-  if (!Number.isFinite(toAmount) || toAmount <= 0) {
-    return c.json({ error: st(locale, "errTransferToAmount") }, 400);
-  }
-
-  const pair = crypto.randomUUID();
-  const now = Math.floor(Date.now() / 1000);
-  const time = b.time ?? now;
-  const note = b.user_note?.trim() || null;
-  const ids = [crypto.randomUUID(), crypto.randomUUID()];
-  await txRepo.insertTransferPair(c.env.DB, [
-    { id: ids[0]!, account_id: from, time, amount: -amount, currency_code: src.currency_code },
-    { id: ids[1]!, account_id: to, time, amount: toAmount, currency_code: dst.currency_code },
-  ], pair, note, now);
-  return c.json({ ok: true, pair_id: pair, ids });
+// §CASH-BAL: only a hand-entered row can go — the next statement would restate a bank one.
+transactions.delete("/transactions/:id", async (c) => {
+  const r = await deleteHandTx(c.env.DB, c.req.param("id"));
+  if (r === "ok") return c.json({ ok: true });
+  const key = r === "not_found" ? null : r === "has_reimbursement" ? "errTxDeleteReimb" : "errTxDeleteBank";
+  return c.json({ error: key ? st(c.get("locale"), key) : "not_found" }, r === "not_found" ? 404 : 409);
 });
 
 // Edit + optional "apply to all like this" learning (§6.3). When learn=true and the

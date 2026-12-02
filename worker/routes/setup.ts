@@ -62,6 +62,9 @@ setup.post("/register-webhook", async (c) => {
     await getProvider("mono")!.registerWebhook!(token, url);
     await setState(c.env.DB, "webhook_url", url);
     await noteCredential(c.env.DB, "mono");
+    // §MONO-WATCH: re-registering means events were (or may have been) lost — re-read the gap.
+    const { startCatchUp } = await import("../lib/bank/webhook-watch.ts");
+    await startCatchUp(c.env);
     return c.json({ ok: true, url });
   } catch (e) {
     await noteCredential(c.env.DB, "mono", e);

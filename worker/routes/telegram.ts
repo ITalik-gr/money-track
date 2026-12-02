@@ -2,13 +2,13 @@
 // + перевірка заголовка X-Telegram-Bot-Api-Secret-Token + allowlist одного chat_id
 // (TG_CHAT_ID). Дані чутливі — «сліпі» сторонні апдейти ніколи не обробляються.
 //
-// Фаза 1 (MVP): /start /help /balance /last, вільний текст = швидкий ввід витрати
-// з inline-підтвердженням, фото чека. Уся бізнес-логіка — зі спільних lib/ (finance,
-// receipt, ai), щоб TG і HTTP-API робили однакове.
+// /start /help /balance /last, free text = quick expense with inline confirmation, receipt photo.
+// All business logic comes from the shared lib/ (finance, cash, receipt, ai): TG = HTTP API.
 import { Hono } from "hono";
 import type { Env } from "../env.ts";
 import { getState, setState } from "../lib/finance/repo.ts";
-import { computeSummary, createCashTx, recentTransactions } from "../lib/finance/finance.ts";
+import { computeSummary, recentTransactions } from "../lib/finance/finance.ts";
+import { createCashTx } from "../lib/finance/cash.ts";
 import { parseText } from "../lib/ai/parse-text.ts";
 import { telegramSecretOk } from "../lib/platform/auth.ts";
 import {

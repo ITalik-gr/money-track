@@ -1,60 +1,9 @@
-// Спільна бізнес-логіка фінансів, яку викликають і HTTP-API (routes/api.ts), і
-// Telegram-бот (routes/telegram.ts): створення готівкової транзакції, підсумок
-// власних коштів (§5, кредитний ліміт) і останні транзакції. Одне джерело правди.
+// Shared finance logic called by both the HTTP API and the Telegram bot: the own-funds summary
+// (§5, credit limit) and recent transactions. Hand entry (cash) lives in `cash.ts` (§CASH-BAL).
 import type { Env } from "../../env.ts";
 import { ownFundsMinor, debtMinor } from "../../../shared/own-funds.ts";
 import type { AppDb } from "../platform/db-shim.ts";
-import { getState } from "./repo.ts";
 import { getRates, toBaseMinor } from "./money.ts";
-
-// Find or create the dedicated cash account so cash entries never land on a card.
-//
-// The title is written ONCE, at creation, in whatever locale the owner had then (B3) — it is
-// stored user data from that point on, and renaming it is the owner's call. Localizing it on
-// read would be wrong for the same reason: it would silently rename an account the user may
-// have deliberately called something else.
-export async function ensureCashAccount(db: AppDb, currency = 980): Promise<string> {
-  const existing = await db.prepare("SELECT id FROM accounts WHERE type = 'cash' LIMIT 1").first<{ id: string }>();
-  if (existing) return existing.id;
-  const id = crypto.randomUUID();
-  const title = (await getState(db, "locale")) === "en" ? "Cash" : "Готівка";
-  await db.prepare(
-    `INSERT INTO accounts (id, type, title, currency_code, balance, credit_limit, is_manual, is_active, updated_at)
-     VALUES (?, 'cash', ?, ?, 0, 0, 1, 1, ?)`,
-  ).bind(id, title, currency, Math.floor(Date.now() / 1000)).run();
-  return id;
-}
-
-export interface NewTxInput {
-  account_id?: string;
-  amount: number;            // minor units, sign included (витрата = від'ємна)
-  currency_code?: number;
-  time?: number;
-  merchant?: string | null;
-  category_id?: number | null;
-  user_note?: string | null;
-  source?: string;           // 'cash' | 'manual' | ...
-}
-
-// Create a manual/cash transaction. source='cash' routes to the cash account.
-export async function createCashTx(db: AppDb, b: NewTxInput): Promise<string> {
-  const source = b.source ?? "cash";
-  const accountId = source === "cash"
-    ? await ensureCashAccount(db, b.currency_code ?? 980)
-    : b.account_id;
-  if (!accountId) throw new Error("account_id required");
-
-  const id = crypto.randomUUID();
-  const now = Math.floor(Date.now() / 1000);
-  await db.prepare(
-    `INSERT INTO transactions (id, account_id, source, time, amount, currency_code, category_id, merchant, user_note, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(
-    id, accountId, source, b.time ?? now, b.amount,
-    b.currency_code ?? 980, b.category_id ?? null, b.merchant ?? null, b.user_note ?? null, now,
-  ).run();
-  return id;
-}
 
 export interface Summary {
   byCurrency: { currency_code: number; own: number }[];

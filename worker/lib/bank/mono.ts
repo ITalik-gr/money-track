@@ -26,6 +26,8 @@ export interface MonoJar {
 
 export interface MonoClientInfo {
   name: string;
+  /** Where monobank currently delivers events; empty once it has switched the webhook off. */
+  webHookUrl?: string;
   accounts: MonoAccount[];
   jars?: MonoJar[];
 }
