@@ -16,6 +16,7 @@
 import type { Env } from "../../env.ts";
 import { getState, setState } from "../finance/repo.ts";
 import { upsertCanonicalTx } from "../../repo/ingest.ts";
+import { adoptManualLegs } from "../finance/transfer-adopt.ts";
 import { recordSync } from "../../repo/connections.ts";
 import { bankCredential, noteCredential } from "./credentials.ts";
 import { getProvider } from "./providers/index.ts";
@@ -105,6 +106,8 @@ export async function pollOnce(env: Env): Promise<{ account: string; rows: numbe
       // already hold, including ones whose state has changed since (§INGEST-WRITE).
       await upsertCanonicalTx(env.DB, tx, { source: oldest.provider, onConflict: "refresh" });
     }
+    // §XFER-ADOPT: a polled bank answers a hand-written transfer leg like any other feed.
+    if (txs.length) await adoptManualLegs(env.DB);
     await setState(env.DB, accountKey(oldest.id), String(now));
     await recordSync(env.DB, oldest.provider, provider.label, { ok: true });
     await noteCredential(env.DB, oldest.provider);

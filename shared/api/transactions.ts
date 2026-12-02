@@ -61,6 +61,11 @@ export interface TxDetail extends TxRow {
   name_locked?: number;             // §R7: 1 = the person typed the name, 2 = §RENAME-MEMORY applied it; AI rewrites neither
   /** The bank's own text for this operation, whatever the name is now (null for manual rows). */
   bank_description?: string | null;
+  /** The other leg of a transfer pair (all null without one). */
+  pair_tx_id?: string | null;
+  pair_source?: string | null;
+  pair_amount?: number | null;
+  pair_currency?: number | null;
   reimbursed?: number | null;       // §COMPENSATION: скільки з цієї витрати компенсували
   reimburses_id?: string | null;    // §COMPENSATION: ця операція — компенсація за витрату X
   ai_note?: string | null;          // розуміння AI «що це» (§R5)

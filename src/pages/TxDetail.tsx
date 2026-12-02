@@ -12,6 +12,8 @@ import {
 } from "../store/api.ts";
 import { Money } from "../components/ui/Money.tsx";
 import { SimilarTx } from "../components/transactions/SimilarTx.tsx";
+import { TxHandAmount } from "../components/transactions/TxHandAmount.tsx";
+import { amountEditable, handSide } from "../lib/hand-tx.ts";
 import { TxAiBlock } from "../components/transactions/TxAiBlock.tsx";
 import { BusinessToggle } from "../components/fop/BusinessToggle.tsx";
 import { MerchantLogo } from "../components/ui/MerchantLogo.tsx";
@@ -126,9 +128,9 @@ export function TxDetail() {
   if (!tx) return <div className="card empty">{t("tx.notFound")}</div>;
 
   const isMono = tx.source === "mono";
-  // §CASH-BAL: only what a person typed can be deleted (a bank row would come back with the next
-  // statement); deleting takes the amount back out of the manual balance.
-  const handEntered = tx.source === "cash" || tx.source === "manual" || tx.source === "shortcut";
+  // §CASH-BAL: only what a person typed can be corrected or deleted (a bank row would come back
+  // with the next statement). On the bank's side of a transfer that is the other leg.
+  const hand = handSide(tx);
   const when = dateFmt({ dateStyle: "long", timeStyle: "short" }).format(tx.time * 1000);
   // Операція у бакеті «Перекази і зняття» — показуємо поле «реальна категорія» (§F2 крок 2).
   const looksTransfer = /переказ|зняття/i.test(tx.category_name ?? "") || isTransfer;
@@ -164,9 +166,12 @@ export function TxDetail() {
 
   async function remove() {
     try {
-      await deleteTx(id).unwrap();
+      const target = handSide(tx!)!.id;
+      await deleteTx(target).unwrap();
       toast.success(t("tx.deleted"));
-      navigate(-1);
+      // Removing the other leg leaves this bank row in place.
+      if (target === id) navigate(-1);
+      else setConfirmDelete(false);
     } catch (e) {
       toast.error(errText(e));
       setConfirmDelete(false);
@@ -300,6 +305,8 @@ export function TxDetail() {
           <div className="section-head"><h2>{t("tx.section.edit")}</h2></div>
           <div className="card" style={{ padding: 16 }}>
             <div className="stack">
+              {hand && amountEditable(hand) && <TxHandAmount side={hand} />}
+
               <label className="stack" style={{ gap: 4 }}>
                 <span className="label">{t("tx.label.merchant")}</span>
                 <input value={merchant} onChange={(e) => setMerchant(e.target.value)} placeholder={t("tx.placeholder.merchant")} />
@@ -453,12 +460,12 @@ export function TxDetail() {
                 )}
               </div>
               <button className="btn primary" onClick={save} disabled={saving}>{saving ? t("tx.saving") : t("common.save")}</button>
-              {handEntered && !confirmDelete && (
-                <button className="btn ghost danger-text" onClick={() => setConfirmDelete(true)}>{t("tx.delete")}</button>
+              {hand && !confirmDelete && (
+                <button className="btn ghost danger-text" onClick={() => setConfirmDelete(true)}>{t(hand.id === id ? "tx.delete" : "tx.deleteOtherLeg")}</button>
               )}
-              {handEntered && confirmDelete && (
+              {hand && confirmDelete && (
                 <>
-                  <div className="switch-hint">{tx.transfer_pair_id ? t("tx.deleteConfirmPair") : t("tx.deleteConfirm")}</div>
+                  <div className="switch-hint">{t(!hand.other ? "tx.deleteConfirm" : hand.other.hand ? "tx.deleteConfirmPair" : "tx.deleteConfirmMixed")}</div>
                   <button className="btn ghost danger-text" onClick={remove} disabled={deleting}>{t("tx.deleteYes")}</button>
                   <button className="btn ghost" onClick={() => setConfirmDelete(false)}>{t("common.cancel")}</button>
                 </>

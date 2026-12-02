@@ -216,7 +216,7 @@ export async function byId(
             COALESCE(c.importance, (SELECT p.importance FROM categories p WHERE p.id = c.parent_id)) AS category_importance,
             e.name AS event_name, e.color AS event_color,
             p.title AS planned_title,
-            ap.title AS pair_account_title, json_extract(t.raw_json, '$.description') AS bank_description
+            ap.title AS pair_account_title, json_extract(t.raw_json, '$.description') AS bank_description, tp.id AS pair_tx_id, tp.source AS pair_source, tp.amount AS pair_amount, tp.currency_code AS pair_currency
      FROM transactions t
      LEFT JOIN categories c ON c.id = t.category_id
      LEFT JOIN categories rc ON rc.id = t.real_category_id

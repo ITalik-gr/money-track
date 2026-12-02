@@ -356,8 +356,17 @@ The client never derives it.
   manual / shortcut, the receipt with no bank match, a manual transfer leg) moves the balance of
   the MANUAL account it lands on in the same batch; a bank account's balance is the bank's
   (`is_manual = 1` in every such WHERE), and a CSV import never moves a balance. Cash accounts are
-  per currency. Only a hand-entered row can be deleted (both legs of a pair), and the delete takes
-  the amount back out; a typed balance is still the user's correction.
+  per currency. Only a hand-entered row can be deleted (with the other leg of its pair if that one
+  was typed too; a bank leg stays, unpaired) or have its amount corrected
+  (`PUT /transactions/:id/amount`: the balance moves by the difference; a same-currency pair changes
+  on both legs, and not at all when the other leg is the bank's; refused while split or compensated).
+  A typed balance is still the user's correction.
+- **§XFER-ADOPT** (`lib/finance/transfer-adopt.ts`): a hand-written transfer leg on an account that
+  also gets feed or file rows is a placeholder — a row with the same account, amount and currency
+  within 3 days replaces it inside the pair (note and event carried over, no balance move). The row
+  must also look like money moving (movement MCC, the bank's wording, or `is_transfer`), so an equal
+  purchase is never swallowed. Runs first in `detectTransfers`, after a poll, and when the manual
+  transfer is typed after the bank row.
 
 ## Category pages
 

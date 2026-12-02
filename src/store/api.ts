@@ -561,6 +561,11 @@ export const api = createApi({
       query: (id) => ({ url: `/transactions/${id}`, method: "DELETE" }),
       invalidatesTags: ["Tx", "Summary", "Frequent", "Account", "Event"],
     }),
+    // §CASH-BAL: correct a hand-entered amount (positive minor units; the direction stays).
+    setTransactionAmount: b.mutation<{ ok: boolean }, { id: string; amount: number; pair_amount?: number }>({
+      query: ({ id, ...body }) => ({ url: `/transactions/${id}/amount`, method: "PUT", body }),
+      invalidatesTags: ["Tx", "Summary", "Frequent", "Account", "Event"],
+    }),
     // Paired transfer between own accounts (shared `transfer_pair_id`) — see the route comment.
     addTransfer: b.mutation<
       { ok: boolean; pair_id: string; ids: string[] },
@@ -1255,6 +1260,7 @@ export const {
   useGetFrequentTxQuery,
   useEditTransactionMutation,
   useDeleteTransactionMutation,
+  useSetTransactionAmountMutation,
   useBulkEditTransactionsMutation,
   useGetSimilarQuery,
   useGetWhyQuery,

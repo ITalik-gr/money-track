@@ -6,6 +6,7 @@
 //      навіть якщо друга сторона не заведена (напр. виписку банки не бекфілили).
 // Ручний перемикач лишається за користувачем.
 import type { Env } from "../../env.ts";
+import { adoptManualLegs } from "./transfer-adopt.ts";
 
 const WINDOW_S = 15 * 60;       // ±15 хв — звичайна пара card-to-card
 const WINDOW_JAR_S = 3 * 86400; // ±3 доби — округлення/поповнення на банку часто постяться пачкою
@@ -32,6 +33,8 @@ interface Row {
 }
 
 export async function detectTransfers(env: Env): Promise<number> {
+  // §XFER-ADOPT first: a bank row that answers a hand-written leg must not be paired elsewhere.
+  const adopted = (await adoptManualLegs(env.DB)).size;
   // Holds ВКЛЮЧЕНО у вибірку: моно лишає внутрішні рухи («Округлення балансу» на банку)
   // холдом надовго, тоді як вхідна сторона на банці постить одразу hold=0. З фільтром
   // hold=0 мінусова сторона не бачилась → пара не збиралась і обидва рядки лишались у
@@ -91,7 +94,7 @@ export async function detectTransfers(env: Env): Promise<number> {
     if (!matched.has(r.id) && descriptionIsTransfer(r.desc)) matched.add(r.id);
   }
 
-  if (!matched.size) return 0;
+  if (!matched.size) return adopted;
   // Оновлюємо лише те, що РЕАЛЬНО змінюється: односторонні (pair=null) марки вже стоять
   // із вставки (repo) і pair_id не отримають ніколи, тож без цієї перевірки вони щоразу
   // переписувались наново — по одному D1-запиту на кожну, на КОЖЕН вебхук.
@@ -104,7 +107,7 @@ export async function detectTransfers(env: Env): Promise<number> {
         .bind(pair, id),
     );
   }
-  if (!stmts.length) return 0;
+  if (!stmts.length) return adopted;
   await env.DB.batch(stmts);
-  return stmts.length;
+  return adopted + stmts.length;
 }

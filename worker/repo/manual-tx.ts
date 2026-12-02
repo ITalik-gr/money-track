@@ -96,6 +96,22 @@ export async function legsOf(db: AppDb, id: string): Promise<DeletableLeg[]> {
   return r.results ?? [tx];
 }
 
+/** Whether any of the rows is divided into category parts (§SPLIT) — parts sum to the amount. */
+export async function hasSplitRows(db: AppDb, ids: string[]): Promise<boolean> {
+  return !!(await db.prepare(`SELECT 1 FROM tx_splits WHERE tx_id IN (${ids.map(() => "?").join(",")}) LIMIT 1`)
+    .bind(...ids).first());
+}
+
+/** New amounts and the matching moves of the manual balances, in one batch. */
+export async function setHandAmounts(
+  db: AppDb, changes: { id: string; account_id: string; amount: number; delta: number }[], now: number,
+): Promise<void> {
+  await db.batch(changes.flatMap((c) => [
+    db.prepare("UPDATE transactions SET amount = ? WHERE id = ?").bind(c.amount, c.id),
+    shiftStmt(db, c.account_id, c.delta, now),
+  ]));
+}
+
 /** Whether any of the rows takes part in a compensation (§COMPENSATION) on either side. */
 export async function hasReimbursementLinks(db: AppDb, ids: string[]): Promise<boolean> {
   const marks = ids.map(() => "?").join(",");
@@ -113,17 +129,68 @@ export async function hasReimbursementLinks(db: AppDb, ids: string[]): Promise<b
  */
 export async function deleteHandRows(db: AppDb, legs: DeletableLeg[], now: number): Promise<void> {
   const stmts = [];
-  for (const l of legs) {
-    stmts.push(
-      db.prepare("DELETE FROM transaction_tags WHERE transaction_id = ?").bind(l.id),
-      db.prepare("DELETE FROM tx_splits WHERE tx_id = ?").bind(l.id),
-      db.prepare("DELETE FROM tx_search_index WHERE tx_id = ?").bind(l.id),
-      db.prepare("DELETE FROM ai_changes WHERE tx_id = ?").bind(l.id),
-      db.prepare("UPDATE tax_obligations SET paid_tx_id = NULL WHERE paid_tx_id = ?").bind(l.id),
-      db.prepare("UPDATE receipts SET transaction_id = NULL WHERE transaction_id = ?").bind(l.id),
-      db.prepare("DELETE FROM transactions WHERE id = ?").bind(l.id),
-      shiftStmt(db, l.account_id, -l.amount, now),
-    );
+  for (const l of legs) stmts.push(...removeRowStmts(db, l.id), shiftStmt(db, l.account_id, -l.amount, now));
+  // A surviving leg (the bank's side of a mixed pair) stays a transfer, but is no longer paired.
+  for (const pair of new Set(legs.map((l) => l.transfer_pair_id).filter(Boolean))) {
+    stmts.push(db.prepare("UPDATE transactions SET transfer_pair_id = NULL WHERE transfer_pair_id = ?").bind(pair));
   }
   await db.batch(stmts);
+}
+
+function removeRowStmts(db: AppDb, id: string) {
+  return [
+    db.prepare("DELETE FROM transaction_tags WHERE transaction_id = ?").bind(id),
+    db.prepare("DELETE FROM tx_splits WHERE tx_id = ?").bind(id),
+    db.prepare("DELETE FROM tx_search_index WHERE tx_id = ?").bind(id),
+    db.prepare("DELETE FROM ai_changes WHERE tx_id = ?").bind(id),
+    db.prepare("UPDATE tax_obligations SET paid_tx_id = NULL WHERE paid_tx_id = ?").bind(id),
+    db.prepare("UPDATE receipts SET transaction_id = NULL WHERE transaction_id = ?").bind(id),
+    db.prepare("DELETE FROM transactions WHERE id = ?").bind(id),
+  ];
+}
+
+// ---- §XFER-ADOPT ---------------------------------------------------------------
+
+export interface AdoptCandidate {
+  manual_id: string; pair_id: string; bank_id: string;
+  mcc: number | null; is_transfer: number; description: string | null;
+}
+
+/**
+ * Hand-written transfer legs next to a feed or file row that may be the same money: same account,
+ * same signed amount and currency, within `windowS`. Closest in time first. A row the person has
+ * already built on (split, compensation, plan link) is never a candidate.
+ */
+export async function adoptCandidates(db: AppDb, windowS: number): Promise<AdoptCandidate[]> {
+  const hand = HAND_SOURCES.map(() => "?").join(",");
+  const r = await db.prepare(
+    `SELECT m.id AS manual_id, m.transfer_pair_id AS pair_id, b.id AS bank_id, b.mcc, b.is_transfer,
+            COALESCE(json_extract(b.raw_json, '$.description'), b.comment, b.merchant) AS description
+     FROM transactions m
+     JOIN transactions b ON b.account_id = m.account_id AND b.amount = m.amount
+       AND b.currency_code = m.currency_code AND b.time BETWEEN m.time - ? AND m.time + ?
+     WHERE m.source = 'manual' AND m.transfer_pair_id IS NOT NULL
+       AND b.source NOT IN (${hand}) AND b.transfer_pair_id IS NULL AND b.planned_id IS NULL
+       AND m.reimbursed = 0 AND m.reimburses_total = 0 AND b.reimbursed = 0 AND b.reimburses_total = 0
+       AND NOT EXISTS (SELECT 1 FROM tx_splits s WHERE s.tx_id IN (m.id, b.id))
+     ORDER BY ABS(b.time - m.time), m.id, b.id`,
+  ).bind(windowS, windowS, ...HAND_SOURCES).all<AdoptCandidate>();
+  return r.results ?? [];
+}
+
+/**
+ * The bank row takes the hand leg's place in the pair, keeping what the person wrote on it. No
+ * balance moves: a bank states its own, and on a manual account fed by files the typed leg has
+ * already put the money there while a file never moves a balance (§CASH-BAL).
+ */
+export async function adoptLeg(db: AppDb, c: AdoptCandidate): Promise<void> {
+  await db.batch([
+    db.prepare(
+      `UPDATE transactions SET transfer_pair_id = ?, is_transfer = 1,
+         user_note = COALESCE(user_note, (SELECT user_note FROM transactions WHERE id = ?)),
+         event_id = COALESCE(event_id, (SELECT event_id FROM transactions WHERE id = ?))
+       WHERE id = ?`,
+    ).bind(c.pair_id, c.manual_id, c.manual_id, c.bank_id),
+    ...removeRowStmts(db, c.manual_id),
+  ]);
 }

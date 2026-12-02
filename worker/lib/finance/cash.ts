@@ -100,18 +100,66 @@ export async function moveManualBalances(db: AppDb, moves: { account_id: string;
 export type DeleteOutcome = "ok" | "not_found" | "not_hand_entered" | "has_reimbursement";
 
 /**
- * Delete a hand-entered operation (and the other leg of a manual transfer), taking its amount back
- * out of the manual balance. A bank row is never deletable: the next statement would restate it.
- * A row inside a compensation is refused — unlinking first keeps `reimbursed` honest.
+ * Delete a hand-entered operation, taking its amount back out of the manual balance. The other leg
+ * of a transfer goes with it when it was hand-written too; a bank leg (§XFER-ADOPT) stays,
+ * unpaired — the next statement would restate it anyway. A row inside a compensation is refused:
+ * unlinking first keeps `reimbursed` honest.
  */
 export async function deleteHandTx(db: AppDb, id: string): Promise<DeleteOutcome> {
   const legs = await manual.legsOf(db, id);
-  if (!legs.length) return "not_found";
-  if (!legs.every((l) => manual.isHandSource(l.source))) return "not_hand_entered";
-  if (await manual.hasReimbursementLinks(db, legs.map((l) => l.id))) return "has_reimbursement";
+  const target = legs.find((l) => l.id === id);
+  if (!target) return "not_found";
+  if (!manual.isHandSource(target.source)) return "not_hand_entered";
+  const own = legs.filter((l) => manual.isHandSource(l.source));
+  if (await manual.hasReimbursementLinks(db, own.map((l) => l.id))) return "has_reimbursement";
   const now = Math.floor(Date.now() / 1000);
-  await manual.deleteHandRows(db, legs, now);
-  await snapshot(db, legs.map((l) => l.account_id), now);
+  await manual.deleteHandRows(db, own, now);
+  await snapshot(db, own.map((l) => l.account_id), now);
+  return "ok";
+}
+
+export type AmountOutcome =
+  "ok" | "not_found" | "not_hand_entered" | "bad_amount" | "bank_pair" | "has_reimbursement" | "has_split";
+
+/**
+ * Correct the amount of a hand-entered operation, moving the manual balance by the difference.
+ * Amounts are POSITIVE minor units: the direction of a row is not what is being corrected. In a
+ * same-currency transfer both legs are one number, so both change — and if the other one is the
+ * bank's, neither can. Across currencies each leg has its own, `pairAmount` for the other.
+ */
+export async function setHandAmount(
+  db: AppDb, id: string, amount: number, pairAmount?: number,
+): Promise<AmountOutcome> {
+  const legs = await manual.legsOf(db, id);
+  const target = legs.find((l) => l.id === id);
+  if (!target) return "not_found";
+  if (!manual.isHandSource(target.source)) return "not_hand_entered";
+  const valid = (n: number) => Number.isInteger(n) && n > 0;
+  if (!valid(amount) || (pairAmount !== undefined && !valid(pairAmount))) return "bad_amount";
+
+  const next = new Map([[id, Math.sign(target.amount) * amount]]);
+  const other = legs.find((l) => l.id !== id);
+  if (other) {
+    const currency = new Map<string, number | null>();
+    for (const l of [target, other]) currency.set(l.id, (await manual.accountBrief(db, l.account_id))?.currency_code ?? null);
+    const same = currency.get(target.id) === currency.get(other.id);
+    const wanted = same ? amount : pairAmount;
+    if (wanted !== undefined && wanted !== Math.abs(other.amount)) {
+      if (!manual.isHandSource(other.source)) return "bank_pair";
+      next.set(other.id, Math.sign(other.amount) * wanted);
+    }
+  }
+
+  const changes = legs
+    .filter((l) => next.has(l.id) && next.get(l.id) !== l.amount)
+    .map((l) => ({ id: l.id, account_id: l.account_id, amount: next.get(l.id)!, delta: next.get(l.id)! - l.amount }));
+  if (!changes.length) return "ok";
+  const ids = changes.map((c) => c.id);
+  if (await manual.hasReimbursementLinks(db, ids)) return "has_reimbursement";
+  if (await manual.hasSplitRows(db, ids)) return "has_split";
+  const now = Math.floor(Date.now() / 1000);
+  await manual.setHandAmounts(db, changes, now);
+  await snapshot(db, changes.map((c) => c.account_id), now);
   return "ok";
 }
 

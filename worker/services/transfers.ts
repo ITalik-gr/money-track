@@ -15,6 +15,7 @@ import type { AppDb } from "../lib/platform/db-shim.ts";
 import * as accountsRepo from "../repo/accounts.ts";
 import * as txRepo from "../repo/transactions.ts";
 import { moveManualBalances } from "../lib/finance/cash.ts";
+import { adoptManualLegs } from "../lib/finance/transfer-adopt.ts";
 
 export type TransferBody = {
   from_account_id?: string; to_account_id?: string;
@@ -49,5 +50,7 @@ export async function createTransfer(
   // §CASH-BAL: «took 2 000 from the card as cash» must leave the cash account 2 000 fuller —
   // a leg on a manual account moves its balance; a bank leg is skipped by the statement itself.
   await moveManualBalances(db, [{ account_id: from, delta: -amount }, { account_id: to, delta: toAmount }]);
-  return { ok: true, pair_id: pair, ids };
+  // §XFER-ADOPT: the bank is usually FIRST — its row may already be waiting for this pair.
+  const adopted = await adoptManualLegs(db);
+  return { ok: true, pair_id: pair, ids: ids.map((id) => adopted.get(id) ?? id) };
 }

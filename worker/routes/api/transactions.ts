@@ -5,7 +5,7 @@
 // `/transactions/:id`, or Hono resolves the literal as an id (a real outage, CLAUDE.md).
 import { parseForReader, mergeParsed } from "../../lib/finance/query-search.ts";
 import type { ParsedQuery } from "../../../shared/api/transactions.ts";
-import { createCashTx, deleteHandTx } from "../../lib/finance/cash.ts";
+import { createCashTx, deleteHandTx, setHandAmount } from "../../lib/finance/cash.ts";
 import * as categoriesRepo from "../../repo/categories.ts";
 import * as txRepo from "../../repo/transactions.ts";
 import { st } from "../../lib/platform/i18n.ts";
@@ -193,6 +193,20 @@ transactions.delete("/transactions/:id", async (c) => {
   if (r === "ok") return c.json({ ok: true });
   const key = r === "not_found" ? null : r === "has_reimbursement" ? "errTxDeleteReimb" : "errTxDeleteBank";
   return c.json({ error: key ? st(c.get("locale"), key) : "not_found" }, r === "not_found" ? 404 : 409);
+});
+
+// §CASH-BAL: the amount of a hand-entered row can be corrected; a bank's amount is the bank's.
+transactions.put("/transactions/:id/amount", async (c) => {
+  const b = await c.req.json<{ amount?: number; pair_amount?: number }>().catch(() => ({ amount: 0, pair_amount: undefined }));
+  const r = await setHandAmount(c.env.DB, c.req.param("id"), Number(b.amount),
+    b.pair_amount === undefined ? undefined : Number(b.pair_amount));
+  if (r === "ok") return c.json({ ok: true });
+  if (r === "not_found") return c.json({ error: "not_found" }, 404);
+  const key = ({
+    not_hand_entered: "errTxAmountBank", bad_amount: "errTxAmountValue", bank_pair: "errTxAmountPair",
+    has_reimbursement: "errTxAmountReimb", has_split: "errTxAmountSplit",
+  } as const)[r];
+  return c.json({ error: st(c.get("locale"), key) }, r === "bad_amount" ? 400 : 409);
 });
 
 // Edit + optional "apply to all like this" learning (§6.3). When learn=true and the
