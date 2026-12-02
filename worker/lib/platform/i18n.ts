@@ -233,6 +233,9 @@ const S = {
     en: "AI features need your own Anthropic key — add it in Settings → “AI”.",
   },
   errTxNotFound: { uk: "Операцію не знайдено", en: "Transaction not found" },
+  errSettleOnlyExpense: { uk: "Оплатою підписки може бути лише витрата", en: "Only an expense can pay a subscription" },
+  errSettleLinked: { uk: "Ця операція вже є списанням підписки", en: "This operation is already a subscription charge" },
+  errSettlePlan: { uk: "Такої активної підписки немає", en: "No such active subscription" },
   errBadId: { uk: "Некоректний ідентифікатор", en: "Malformed identifier" },
   // §HABITS → plan. Only reachable when the charges disappeared between the list being rendered
   // and the click (a re-import, a renamed merchant). Says WHY it failed, not "an error occurred".

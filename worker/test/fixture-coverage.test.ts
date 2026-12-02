@@ -34,6 +34,7 @@ const EMPTY_OK: Record<string, string> = {
   chats: "§CHAT-SYNC conversations; writes.test.ts covers them",
   chat_messages: "same",
   agent_memory: "§MEMORY has its own lifecycle tests in memory.test.ts",
+  plan_settlements: "§PLAN-SETTLE is a person's statement, held by plan-settle.test.ts",
   // Bookkeeping the migration runner owns.
   migrations: "the migration ledger itself",
   _cf_KV: "Durable Object internals, not ours",

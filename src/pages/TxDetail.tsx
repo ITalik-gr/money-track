@@ -26,6 +26,7 @@ import { isNeutralTransfer, transferRoute } from "../lib/transfer.ts";
 import { Select } from "../components/ui/Select.tsx";
 import { TxSplitEditor } from "../components/transactions/TxSplitEditor.tsx";
 import { TxReimbursement, TxReimbursementUsage } from "../components/transactions/TxReimbursement.tsx";
+import { TxPlanSettle } from "../components/transactions/TxPlanSettle.tsx";
 import { IMPORTANCE_LEVELS, IMPORTANCE_META } from "../lib/importance.ts";
 import type { SelectOption } from "../components/ui/Select.tsx";
 import type { Category } from "../../shared/types.ts";
@@ -275,6 +276,8 @@ export function TxDetail() {
           {tx.amount < 0 && !looksTransfer && (
             <TxReimbursement txId={id} amount={tx.amount} currency={tx.currency_code} />
           )}
+
+          {tx.amount < 0 && !looksTransfer && tx.planned_id == null && <TxPlanSettle txId={id} />}
 
           {/* Зворотний бік для надходження: куди воно пішло і скільки з нього ще вільно */}
           {tx.amount > 0 && (

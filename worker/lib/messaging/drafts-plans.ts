@@ -22,6 +22,7 @@ import {
   lastDueUnix, periodSeconds, earlyToleranceSec, LATE_GRACE_DAYS,
 } from "../finance/plan-state.ts";
 import { linkPlanHistoryById } from "../finance/plan-match.ts";
+import { settledSince } from "../../repo/plan-settlements.ts";
 import { localYmd } from "../finance/stats.ts";
 import type { Draft } from "./notify.ts";
 
@@ -99,6 +100,8 @@ export async function draftMissedPlans(env: Env, now: number): Promise<Draft[]> 
  */
 async function paidOnSecondLook(env: Env, planId: number, since: number): Promise<boolean> {
   await linkPlanHistoryById(env.DB, planId);
+  // §PLAN-SETTLE: the person already said this cycle was paid inside another bill.
+  if (await settledSince(env.DB, planId, since)) return true;
   const r = await env.DB.prepare(
     "SELECT MAX(time) AS t FROM transactions WHERE planned_id = ? AND amount < 0 AND is_transfer = 0",
   ).bind(planId).first<{ t: number | null }>();

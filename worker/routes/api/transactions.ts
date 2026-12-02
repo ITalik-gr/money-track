@@ -12,12 +12,13 @@ import { st } from "../../lib/platform/i18n.ts";
 import { explainCategory, similarTo } from "../../services/tx-insight.ts";
 import { apiRoutes, normChatMessages, learnAfter } from "./_shared.ts";
 import type {
-  TxRow, TxDetail, TxSplit, FrequentTx, Reimbursement, ReimbursementUsage,
+  TxRow, TxDetail, TxSplit, FrequentTx, Reimbursement, ReimbursementUsage, PlanSettlement,
 } from "../../../shared/api/transactions.ts";
 import type { TxChatHistory } from "../../../shared/api/chats.ts";
 import type { AiChange } from "../../../shared/api/ai.ts";
 import { editTransaction, type TxEdit } from "../../services/transactions.ts";
 import { setReimbursement, type ReimbursementBody } from "../../services/reimbursements.ts";
+import { planSettlement, setPlanSettlement } from "../../services/plan-settle.ts";
 import { createTransfer, type TransferBody } from "../../services/transfers.ts";
 
 export const transactions = apiRoutes();
@@ -259,6 +260,19 @@ transactions.put("/transactions/:id/splits", async (c) => {
   }
   await txRepo.replaceSplits(c.env.DB, id, splits, Math.floor(Date.now() / 1000));
   return c.json({ ok: true, count: splits.length });
+});
+
+// §PLAN-SETTLE: «this charge paid that subscription's cycle» — read by the plan's state only.
+transactions.get("/transactions/:id/plan-settlement", async (c) => {
+  const r = await planSettlement(c.env.DB, c.req.param("id"));
+  return r ? c.json(r satisfies PlanSettlement) : c.json({ error: st(c.get("locale"), "errTxNotFound") }, 404);
+});
+transactions.put("/transactions/:id/plan-settlement", async (c) => {
+  const body = await c.req.json<{ plan_id?: number | null }>().catch(() => ({ plan_id: null }));
+  // A malformed id must be refused (−1 matches no plan), never read as «remove the settlement».
+  const planId = body.plan_id == null ? null : Number.isInteger(Number(body.plan_id)) ? Number(body.plan_id) : -1;
+  const r = await setPlanSettlement(c.env.DB, c.req.param("id"), planId);
+  return r.ok ? c.json({ ok: true }) : c.json({ error: st(c.get("locale"), r.error.key) }, r.error.status);
 });
 
 // ---- §COMPENSATION: «мені скинули за це гроші» (міграція 0029) ----------------

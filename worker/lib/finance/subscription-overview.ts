@@ -19,6 +19,7 @@
 import type { Env } from "../../env.ts";
 import type { SubscriptionOverview } from "../../../shared/api/planning.ts";
 import * as planningRepo from "../../repo/planning.ts";
+import { settledChargesFor } from "../../repo/plan-settlements.ts";
 import { getRates } from "./money.ts";
 import { valueMode, categoryMonthlyLevels, sumLevels } from "./stats.ts";
 import { catNameSql } from "./categories-i18n.ts";
@@ -71,7 +72,7 @@ export async function subscriptionOverview(
   const { mult } = valueMode(rates, null);
   const loc = await resolveLocale(env);
 
-  const [charges, totals, levels, allPlans, flow, cat] = await Promise.all([
+  const [charges, totals, levels, allPlans, flow, cat, settled] = await Promise.all([
     planningRepo.planCharges(env.DB, id, mult),
     planningRepo.planTotals(env.DB, id, mult),
     categoryMonthlyLevels(env, mult, { now }),
@@ -80,6 +81,7 @@ export async function subscriptionOverview(
     plan.category_id == null ? Promise.resolve(null) : env.DB.prepare(
       `SELECT ${catNameSql(loc, "name")} AS name FROM categories WHERE id = ?`,
     ).bind(plan.category_id).first<{ name: string }>(),
+    settledChargesFor(env.DB, id),
   ]);
 
   const monthlyBase = monthlyPlannedUAH(plan, rates, now);
@@ -129,7 +131,8 @@ export async function subscriptionOverview(
     })(),
     // §PLAN-STATE — the half `next_charge` cannot say: whether the cycle that just went by landed.
     // The owner's YouTube card promised 24 October while September's charge sat unlinked.
-    state: planState(plan, charges, now),
+    // §PLAN-SETTLE: a cycle paid inside a larger bill settles the state, never the price history.
+    state: planState(plan, [...charges, ...settled], now),
     actual: {
       n: totals.n,
       first_time: totals.first_time, last_time: totals.last_time,

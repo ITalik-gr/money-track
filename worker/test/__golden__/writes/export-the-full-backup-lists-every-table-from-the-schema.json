@@ -28,6 +28,7 @@
       "merchant_aliases": 0,
       "nbu_rates": 0,
       "notifications": 0,
+      "plan_settlements": 0,
       "planned_dismissed": 1,
       "planned_payments": 4,
       "push_subscriptions": 0,

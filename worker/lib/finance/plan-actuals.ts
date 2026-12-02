@@ -13,6 +13,7 @@
 import type { AppDb } from "../platform/db-shim.ts";
 import type { PlannedActual } from "../../../shared/types.ts";
 import { planState, type LinkedCharge, type PlanScheduleLike } from "./plan-state.ts";
+import { settledChargesSince } from "../../repo/plan-settlements.ts";
 
 export type { PlannedActual } from "../../../shared/types.ts";
 
@@ -57,6 +58,12 @@ export async function plannedActuals(db: AppDb): Promise<PlannedActual[]> {
     list.push({ time: r.time, amount: r.amount, currency_code: r.currency_code });
     chargesById.set(r.id, list);
   }
+  // §PLAN-SETTLE: a cycle a person said was paid inside a larger bill counts for the STATE only,
+  // at the declared price — `count`/`last_*` above stay the plan's own charges.
+  const stateById = new Map(chargesById);
+  for (const r of await settledChargesSince(db, now - 400 * 86400)) {
+    stateById.set(r.plan_id, [...(stateById.get(r.plan_id) ?? []), { time: r.time, amount: r.amount, currency_code: r.currency_code }]);
+  }
 
   const out: PlannedActual[] = [];
   for (const s of subs.results ?? []) {
@@ -74,7 +81,7 @@ export async function plannedActuals(db: AppDb): Promise<PlannedActual[]> {
       last_time: last?.time ?? null,
       currency_code: last?.currency_code ?? null,
       price_change_pct: pct,
-      state: planState(s, chargesById.get(s.id) ?? [], now),
+      state: planState(s, stateById.get(s.id) ?? [], now),
     });
   }
   return out;

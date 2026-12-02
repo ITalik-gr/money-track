@@ -102,6 +102,12 @@
   stored): `paid · changed · due · late · missing · stopped · ended · no_history`, on §PLAN-LATE's
   windows (3-day grace, half-period early tolerance). Cycles before the first linked charge are
   never «missed». While overdue, the card leads with the EXPECTED date, not the next one.
+- **§PLAN-SETTLE — a person may say a charge PAID a plan's cycle** (`plan_settlements`, migration
+  0062; `PUT /transactions/:id/plan-settlement`). For a bill that folds the plan into a larger charge
+  (Cloudflare: plan + usage). Read only by the cycle state (`planState` in the list and the card)
+  and the feed's missed check, always at the plan's DECLARED price; never `planned_id`, so price
+  history, «already paid», envelopes and the cash projection do not see it. Only an outflow without
+  a `planned_id`, only an active outflow plan. Held by `plan-settle.test.ts`.
 - **§SUB-STACK** (`lib/finance/sub-stack.ts`, `GET /planned/stack`): `monthly`/`count` over the
   SAME set as the Subscriptions hero (every active outflow plan, §SUB-MONTH); `paid` = what LINKED
   charges took per complete month (cancelled plans included), trimmed to the first observed month;

@@ -17,7 +17,7 @@ import type {
   BankConnections, CashProjection, CategoryWhy, FxCost, FrequentTx, FundsBreakdown, SimilarTxList, GoalBody, GoalContribution, GoalProgressSeries, IncomeAnalytics, Insight,
   KnowledgeDocFull, KnowledgeList, McpStatus, McpToken, QuickAddStatus, QuickAddToken, MerchantAnalytics, MonthlyHistory, Networth,
   NotifPrefs, NotifSchedule, NotificationFeed, PlannedRow, Overview, PeriodMode, PriceDrift, ReceiptItemsAnalytics,
-  AiChange, AiDetectResult, SubscriptionOverview, AcceptPriceResult, SubStack, BudgetStatusList, CategoryOverview, CategoryShape, PlanFromHabit, TxChatHistory, RuleRow, RulePreview, RuleApplyResult, RecurringCandidate, Reimbursement, ReimbursementUsage, ReportFull, ReportListItem, SafeToSpend,
+  AiChange, AiDetectResult, SubscriptionOverview, AcceptPriceResult, SubStack, BudgetStatusList, CategoryOverview, CategoryShape, PlanFromHabit, TxChatHistory, RuleRow, RulePreview, RuleApplyResult, RecurringCandidate, Reimbursement, ReimbursementUsage, PlanSettlement, ReportFull, ReportListItem, SafeToSpend,
   SavedFilter, SavingsGoal, SearchResults, SpendingShape, SetupStatus, SliceDrill, SparkData, SpendPatterns,
   Summary, TransferReviewRow, TranslitFix, TxDetail, TxRow, ParsedQuery, TxSplit, UpcomingSubs, AdminUser, JevSharedUsage, WeekdayAnalytics,
   AccountHistory, Habits, ChatSummary, ChatDetail, AdminFeedback, FeedbackContact, FeedbackKind,
@@ -1052,6 +1052,15 @@ export const api = createApi({
       query: ({ id, ...body }) => ({ url: `/transactions/${id}/reimbursement`, method: "PUT", body }),
       invalidatesTags: (_r, _e, { id }) => ["Tx", { type: "Tx", id }, "Summary", "Advice"],
     }),
+    // §PLAN-SETTLE: «this charge paid that subscription's cycle» — moves the plan's state only.
+    getPlanSettlement: b.query<PlanSettlement, string>({
+      query: (id) => `/transactions/${id}/plan-settlement`,
+      providesTags: (_r, _e, id) => [{ type: "Tx", id }],
+    }),
+    setPlanSettlement: b.mutation<{ ok: boolean }, { id: string; plan_id: number | null }>({
+      query: ({ id, ...body }) => ({ url: `/transactions/${id}/plan-settlement`, method: "PUT", body }),
+      invalidatesTags: (_r, _e, { id }) => [{ type: "Tx", id }, "Planned"],
+    }),
     addFact: b.mutation<{ id: number | null }, FactInput>({
       query: (body) => ({ url: "/facts", method: "POST", body }),
       invalidatesTags: ["Fact", "Tx", "Summary", "Advice"],
@@ -1371,6 +1380,8 @@ export const {
   useGetReimbursementQuery,
   useGetReimbursementUsageQuery,
   useSetReimbursementMutation,
+  useGetPlanSettlementQuery,
+  useSetPlanSettlementMutation,
   useAddFactMutation,
   useConfirmFactMutation,
   useDeleteFactMutation,

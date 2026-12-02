@@ -120,6 +120,11 @@ export interface ReimbursementUsage {
   allocated: number; available: number; currency_code?: number;
 }
 
+// §PLAN-SETTLE: which plan's cycle this operation paid, said by a person (a bill that folds the
+// subscription into a larger charge). `options` are the active outflow plans it could settle.
+export interface PlanSettleOption { id: number; title: string; period_amount: number | null; currency_code: number }
+export interface PlanSettlement { plan: PlanSettleOption | null; options: PlanSettleOption[] }
+
 export interface TransferReviewRow {
   id: string; merchant: string | null; comment: string | null; amount: number; currency_code: number; time: number;
   real_category_id: number | null; note: string | null; needs_attention: boolean;
